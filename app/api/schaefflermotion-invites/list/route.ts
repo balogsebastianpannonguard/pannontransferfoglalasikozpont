@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
+import { decorateInviteUsers } from "@/lib/invite-mail-status";
 import { listSchaefflerMotionInvites } from "@/lib/schaefflermotion-portal-users";
 
 export const dynamic = "force-dynamic";
@@ -27,16 +28,18 @@ export async function GET() {
       twoFactorEnabled: !!u.twoFactorEnabled,
     }));
 
+    const decorated = await decorateInviteUsers(users, ["Meghívás a Schaeffler Motion portálra", "Új jelszó beállítása"]);
     return NextResponse.json({
       success: true,
-      users,
+      users: decorated,
       counts: {
         total: users.length,
         activated: users.filter((u) => u.isActivated).length,
-        pending: users.filter((u) => !u.isActivated).length,
+        pending: decorated.filter((u) => u.linkStatus === "pending").length,
+        expired: decorated.filter((u) => u.linkStatus === "expired").length,
+        mailFailed: decorated.filter((u) => u.mailStatus === "failed").length,
         require2fa: users.filter((u) => u.requireTwoFactor).length,
       },
-      invites,
       count: invites.length,
     });
   } catch (error) {

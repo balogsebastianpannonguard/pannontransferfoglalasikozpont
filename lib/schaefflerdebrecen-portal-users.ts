@@ -202,8 +202,9 @@ export async function findSchaefflerDebrecenUserByEmail(email: string): Promise<
 export async function listSchaefflerDebrecenInvites(): Promise<SchaefflerDebrecenPortalUser[]> {
   await initSchaefflerDebrecenUserIndexes();
   const col = await getSchaefflerDebrecenPortalCollection();
+  // Minden meghívott megjelenik: függő, lejárt és aktivált is (az aktiváláskor az inviteExpiresAt a múltba áll).
   const docs = await col
-    .find({ inviteExpiresAt: { $gt: Date.now() } })
+    .find({})
     .sort({ createdAt: -1 })
     .toArray();
   return docs.map((d) => ({ ...d, _id: d._id.toString() }) as unknown as SchaefflerDebrecenPortalUser);

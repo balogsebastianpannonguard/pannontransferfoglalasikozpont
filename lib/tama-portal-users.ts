@@ -203,7 +203,7 @@ export async function listTamaInvites(): Promise<TamaPortalUser[]> {
   await initTamaUserIndexes();
   const col = await getTamaPortalCollection();
   const docs = await col
-    .find({ inviteExpiresAt: { $gt: Date.now() } })
+    .find({})
     .sort({ createdAt: -1 })
     .toArray();
   return docs.map((d) => ({ ...d, _id: d._id.toString() }) as unknown as TamaPortalUser);

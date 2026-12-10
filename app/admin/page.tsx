@@ -1,9 +1,9 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { Sparkles, MailOpen, Users, ArrowRight, Trash2 } from "lucide-react";
+import { Sparkles, MailOpen, Users, ArrowRight, Trash2, Search, ExternalLink, Copy, Check, SlidersHorizontal } from "lucide-react";
 import {
   CATL_VEHICLE_COUNT,
   CATL_MIN_PRICE,
@@ -109,6 +109,21 @@ const sidebarItems: SidebarItem[] = [
   },
 ];
 
+// Az „Ügyfelek" oldal partnerkulcsai – ezekhez tartozik <kulcs>-invites nézet és árazási aloldal.
+const CLIENT_PARTNER_KEYS = ["catl", "ecoproinnovation", "ecoprobm", "schaefflermotion", "schaefflerdebrecen", "ibusz", "tama", "ni", "krones", "keter", "diehl", "detka"];
+
+/** A címsor #része alapján visszaadja a megnyitandó nézetet (pl. #clients, #diehl-invites, #terms/catl). */
+function parseAdminViewHash(hash: string): { view: string; terms: string | null } | null {
+  const raw = decodeURIComponent((hash || "").replace(/^#/, "")).trim();
+  if (!raw) return null;
+  const [view, sub] = raw.split("/");
+  const known =
+    sidebarItems.some((item) => item.id === view) ||
+    CLIENT_PARTNER_KEYS.some((key) => `${key}-invites` === view);
+  if (!known) return null;
+  return { view, terms: view === "terms" && sub && CLIENT_PARTNER_KEYS.includes(sub) ? sub : null };
+}
+
 export default function AdminDashboard() {
   const router = useRouter();
   const [active, setActive] = useState("dashboard");
@@ -116,10 +131,62 @@ export default function AdminDashboard() {
   const [isLoaded, setIsLoaded] = useState(false);
   const [dbStatus, setDbStatus] = useState<"loading" | "connected" | "disconnected">("loading");
   const [sessionEmail, setSessionEmail] = useState<string>("");
-  const [activeTermsSubpage, setActiveTermsSubpage] = useState<"list" | "catl" | "ecoproinnovation" | "ecoprobm" | "schaefflermotion" | "schaefflerdebrecen" | "ibusz" | "tama" | "ni">("list");
+  const [activeTermsSubpage, setActiveTermsSubpage] = useState<"list" | "catl" | "ecoproinnovation" | "ecoprobm" | "schaefflermotion" | "schaefflerdebrecen" | "ibusz" | "tama" | "krones" | "keter" | "diehl" | "detka" | "ni">("list");
+
+  // Frissítés (újratöltés) után ugyanaz a nézet nyíljon meg: a nézet a címsor #részében él.
+  const pendingTermsRef = useRef<string | null>(null);
+  const viewHashReadyRef = useRef(false);
+  const [clientSearch, setClientSearch] = useState("");
+  const [clientCounts, setClientCounts] = useState<Record<string, { total: number; activated: number; pending: number } | null>>({});
+  const [copiedClient, setCopiedClient] = useState<string | null>(null);
 
   useEffect(() => {
-    setActiveTermsSubpage("list");
+    const apply = () => {
+      const parsed = parseAdminViewHash(window.location.hash);
+      if (!parsed) return;
+      pendingTermsRef.current = parsed.terms;
+      setActive(parsed.view);
+      if (parsed.view === "terms") setActiveTermsSubpage((parsed.terms || "list") as any);
+    };
+    apply();
+    window.addEventListener("hashchange", apply);
+    return () => window.removeEventListener("hashchange", apply);
+  }, []);
+
+  useEffect(() => {
+    if (active === "terms" && pendingTermsRef.current) {
+      setActiveTermsSubpage(pendingTermsRef.current as any);
+      pendingTermsRef.current = null;
+    } else {
+      setActiveTermsSubpage("list");
+    }
+  }, [active]);
+
+  useEffect(() => {
+    if (!viewHashReadyRef.current) {
+      viewHashReadyRef.current = true;
+      return;
+    }
+    const next = active === "terms" && activeTermsSubpage !== "list" ? `#terms/${activeTermsSubpage}` : `#${active}`;
+    if (window.location.hash !== next) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}${next}`);
+    }
+  }, [active, activeTermsSubpage]);
+
+  // Az Ügyfelek oldal kártyáin látszó felhasználószámok.
+  useEffect(() => {
+    if (active !== "clients") return;
+    let cancelled = false;
+    CLIENT_PARTNER_KEYS.forEach(async (key) => {
+      try {
+        const res = await fetch(`/api/${key}-invites/list`, { cache: "no-store" });
+        const json = res.ok ? await res.json() : null;
+        const c = json?.counts;
+        if (cancelled || !c) return;
+        setClientCounts((prev) => ({ ...prev, [key]: { total: c.total ?? 0, activated: c.activated ?? 0, pending: c.pending ?? 0 } }));
+      } catch {}
+    });
+    return () => { cancelled = true; };
   }, [active]);
 
   const [editMode, setEditMode] = useState(false);
@@ -215,6 +282,7 @@ export default function AdminDashboard() {
   const [catlInviteSending, setCatlInviteSending] = useState(false);
   const [catlInviteDeleting, setCatlInviteDeleting] = useState<string | null>(null);
   const [catlInviteResending, setCatlInviteResending] = useState<string | null>(null);
+  const [pwResetting, setPwResetting] = useState<string | null>(null);
   const [ecoproinnovationInvites, setEcoproInnovationInvites] = useState<any[] | null>(null);
   const [ecoproinnovationInvitesMeta, setEcoproInnovationInvitesMeta] = useState<any>({ total: 0, activated: 0, pending: 0, require2fa: 0 });
   const [ecoproinnovationInvitesLoading, setEcoproInnovationInvitesLoading] = useState(false);
@@ -337,6 +405,47 @@ export default function AdminDashboard() {
   const [tamaInviteSending, setTamaInviteSending] = useState(false);
   const [tamaInviteDeleting, setTamaInviteDeleting] = useState<string | null>(null);
   const [tamaInviteResending, setTamaInviteResending] = useState<string | null>(null);
+
+  // Krones invites management
+  const [kronesInvites, setKronesInvites] = useState<any[] | null>(null);
+  // Keter invites management
+  const [keterInvites, setKeterInvites] = useState<any[] | null>(null);
+  // Diehl Aviation invites management
+  const [diehlInvites, setDiehlInvites] = useState<any[] | null>(null);
+  // DETKA invites management
+  const [detkaInvites, setDetkaInvites] = useState<any[] | null>(null);
+  const [kronesInvitesMeta, setKronesInvitesMeta] = useState<any>({ total: 0, activated: 0, pending: 0, require2fa: 0 });
+  const [keterInvitesMeta, setKeterInvitesMeta] = useState<any>({ total: 0, activated: 0, pending: 0, require2fa: 0 });
+  const [diehlInvitesMeta, setDiehlInvitesMeta] = useState<any>({ total: 0, activated: 0, pending: 0, require2fa: 0 });
+  const [detkaInvitesMeta, setDetkaInvitesMeta] = useState<any>({ total: 0, activated: 0, pending: 0, require2fa: 0 });
+  const [kronesInvitesLoading, setKronesInvitesLoading] = useState(false);
+  const [keterInvitesLoading, setKeterInvitesLoading] = useState(false);
+  const [diehlInvitesLoading, setDiehlInvitesLoading] = useState(false);
+  const [detkaInvitesLoading, setDetkaInvitesLoading] = useState(false);
+  const displayKronesInvites: any[] = kronesInvites && kronesInvites.length > 0 ? kronesInvites : [];
+  const displayKeterInvites: any[] = keterInvites && keterInvites.length > 0 ? keterInvites : [];
+  const displayDiehlInvites: any[] = diehlInvites && diehlInvites.length > 0 ? diehlInvites : [];
+  const displayDetkaInvites: any[] = detkaInvites && detkaInvites.length > 0 ? detkaInvites : [];
+  const [kronesInviteRecipients, setKronesInviteRecipients] = useState("");
+  const [keterInviteRecipients, setKeterInviteRecipients] = useState("");
+  const [diehlInviteRecipients, setDiehlInviteRecipients] = useState("");
+  const [detkaInviteRecipients, setDetkaInviteRecipients] = useState("");
+  const [kronesInvite2FA, setKronesInvite2FA] = useState(false);
+  const [keterInvite2FA, setKeterInvite2FA] = useState(false);
+  const [diehlInvite2FA, setDiehlInvite2FA] = useState(false);
+  const [detkaInvite2FA, setDetkaInvite2FA] = useState(false);
+  const [kronesInviteSending, setKronesInviteSending] = useState(false);
+  const [keterInviteSending, setKeterInviteSending] = useState(false);
+  const [diehlInviteSending, setDiehlInviteSending] = useState(false);
+  const [detkaInviteSending, setDetkaInviteSending] = useState(false);
+  const [kronesInviteDeleting, setKronesInviteDeleting] = useState<string | null>(null);
+  const [keterInviteDeleting, setKeterInviteDeleting] = useState<string | null>(null);
+  const [diehlInviteDeleting, setDiehlInviteDeleting] = useState<string | null>(null);
+  const [detkaInviteDeleting, setDetkaInviteDeleting] = useState<string | null>(null);
+  const [kronesInviteResending, setKronesInviteResending] = useState<string | null>(null);
+  const [keterInviteResending, setKeterInviteResending] = useState<string | null>(null);
+  const [diehlInviteResending, setDiehlInviteResending] = useState<string | null>(null);
+  const [detkaInviteResending, setDetkaInviteResending] = useState<string | null>(null);
 
   // NI invites management
   const [niInvites, setNiInvites] = useState<any[] | null>(null);
@@ -720,6 +829,99 @@ export default function AdminDashboard() {
         setTamaInvites(null);
       } finally {
         setTamaInvitesLoading(false);
+      }
+    })();
+  }, [active]);
+
+  // Krones useEffect
+  useEffect(() => {
+    if (active !== "krones-invites") return;
+    setKronesInvitesLoading(true);
+    (async () => {
+      try {
+        const res = await fetch("/api/krones-invites/list", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && Array.isArray(json.users)) {
+            setKronesInvites(json.users);
+            setKronesInvitesMeta(json.counts || { total: json.users.length, activated: 0, pending: 0, require2fa: 0 });
+          } else {
+            setKronesInvites(null);
+          }
+        } else setKronesInvites(null);
+      } catch {
+        setKronesInvites(null);
+      } finally {
+        setKronesInvitesLoading(false);
+      }
+    })();
+  }, [active]);
+  // Keter useEffect
+  useEffect(() => {
+    if (active !== "keter-invites") return;
+    setKeterInvitesLoading(true);
+    (async () => {
+      try {
+        const res = await fetch("/api/keter-invites/list", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && Array.isArray(json.users)) {
+            setKeterInvites(json.users);
+            setKeterInvitesMeta(json.counts || { total: json.users.length, activated: 0, pending: 0, require2fa: 0 });
+          } else {
+            setKeterInvites(null);
+          }
+        } else setKeterInvites(null);
+      } catch {
+        setKeterInvites(null);
+      } finally {
+        setKeterInvitesLoading(false);
+      }
+    })();
+  }, [active]);
+  // Diehl Aviation useEffect
+  useEffect(() => {
+    if (active !== "diehl-invites") return;
+    setDiehlInvitesLoading(true);
+    (async () => {
+      try {
+        const res = await fetch("/api/diehl-invites/list", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && Array.isArray(json.users)) {
+            setDiehlInvites(json.users);
+            setDiehlInvitesMeta(json.counts || { total: json.users.length, activated: 0, pending: 0, require2fa: 0 });
+          } else {
+            setDiehlInvites(null);
+          }
+        } else setDiehlInvites(null);
+      } catch {
+        setDiehlInvites(null);
+      } finally {
+        setDiehlInvitesLoading(false);
+      }
+    })();
+  }, [active]);
+  // DETKA useEffect
+  useEffect(() => {
+    if (active !== "detka-invites") return;
+    setDetkaInvitesLoading(true);
+    (async () => {
+      try {
+        const res = await fetch("/api/detka-invites/list", { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          if (json?.success && Array.isArray(json.users)) {
+            setDetkaInvites(json.users);
+            setDetkaInvitesMeta(json.counts || { total: json.users.length, activated: 0, pending: 0, require2fa: 0 });
+          } else {
+            setDetkaInvites(null);
+          }
+        } else setDetkaInvites(null);
+      } catch {
+        setDetkaInvites(null);
+      } finally {
+        setDetkaInvitesLoading(false);
       }
     })();
   }, [active]);
@@ -1658,6 +1860,569 @@ export default function AdminDashboard() {
     }
   }
 
+  // Krones handlers
+  async function handleSendKronesInvite() {
+    const recipients = kronesInviteRecipients
+      .split(/[,;\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (recipients.length === 0) {
+      setToast({ type: "error", message: "Legalább egy címzett email címét add meg." });
+      return;
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    for (const e of recipients) {
+      if (!emailRegex.test(e)) {
+        setToast({ type: "error", message: `Érvénytelen email cím: ${e}` });
+        return;
+      }
+    }
+
+    let kronesPartnerBase = PARTNER_PORTAL_BASE_URL;
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.origin);
+        if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+          url.port = "3001";
+          kronesPartnerBase = url.origin;
+        }
+      } catch {
+        // Marad a PARTNER_PORTAL_BASE_URL (production) alapertelmezes.
+      }
+    }
+
+    setKronesInviteSending(true);
+    try {
+      const res = await fetch("/api/krones-invites/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients,
+          requireTwoFactor: !!kronesInvite2FA,
+          loginBaseUrl: kronesPartnerBase,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const detailedError = json?.results?.find((r: any) => !r?.success)?.error;
+        setToast({ type: "error", message: detailedError || json?.message || "Hiba történt a küldés közben." });
+      } else {
+        setToast({ type: "success", message: json.message || "Krones meghívók sikeresen elküldve." });
+        setKronesInviteRecipients("");
+        setKronesInvite2FA(false);
+        const listRes = await fetch("/api/krones-invites/list", { cache: "no-store" });
+        if (listRes.ok) {
+          const j2 = await listRes.json();
+          if (j2?.success) {
+            setKronesInvites(j2.users);
+            setKronesInvitesMeta(j2.counts || {});
+          }
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba a küldés közben." });
+    } finally {
+      setKronesInviteSending(false);
+    }
+  }
+  // Keter handlers
+  async function handleSendKeterInvite() {
+    const recipients = keterInviteRecipients
+      .split(/[,;\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (recipients.length === 0) {
+      setToast({ type: "error", message: "Legalább egy címzett email címét add meg." });
+      return;
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    for (const e of recipients) {
+      if (!emailRegex.test(e)) {
+        setToast({ type: "error", message: `Érvénytelen email cím: ${e}` });
+        return;
+      }
+    }
+
+    let keterPartnerBase = PARTNER_PORTAL_BASE_URL;
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.origin);
+        if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+          url.port = "3001";
+          keterPartnerBase = url.origin;
+        }
+      } catch {
+        // Marad a PARTNER_PORTAL_BASE_URL (production) alapertelmezes.
+      }
+    }
+
+    setKeterInviteSending(true);
+    try {
+      const res = await fetch("/api/keter-invites/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients,
+          requireTwoFactor: !!keterInvite2FA,
+          loginBaseUrl: keterPartnerBase,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const detailedError = json?.results?.find((r: any) => !r?.success)?.error;
+        setToast({ type: "error", message: detailedError || json?.message || "Hiba történt a küldés közben." });
+      } else {
+        setToast({ type: "success", message: json.message || "Keter meghívók sikeresen elküldve." });
+        setKeterInviteRecipients("");
+        setKeterInvite2FA(false);
+        const listRes = await fetch("/api/keter-invites/list", { cache: "no-store" });
+        if (listRes.ok) {
+          const j2 = await listRes.json();
+          if (j2?.success) {
+            setKeterInvites(j2.users);
+            setKeterInvitesMeta(j2.counts || {});
+          }
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba a küldés közben." });
+    } finally {
+      setKeterInviteSending(false);
+    }
+  }
+  // Diehl Aviation handlers
+  async function handleSendDiehlInvite() {
+    const recipients = diehlInviteRecipients
+      .split(/[,;\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (recipients.length === 0) {
+      setToast({ type: "error", message: "Legalább egy címzett email címét add meg." });
+      return;
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    for (const e of recipients) {
+      if (!emailRegex.test(e)) {
+        setToast({ type: "error", message: `Érvénytelen email cím: ${e}` });
+        return;
+      }
+    }
+
+    let diehlPartnerBase = PARTNER_PORTAL_BASE_URL;
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.origin);
+        if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+          url.port = "3001";
+          diehlPartnerBase = url.origin;
+        }
+      } catch {
+        // Marad a PARTNER_PORTAL_BASE_URL (production) alapertelmezes.
+      }
+    }
+
+    setDiehlInviteSending(true);
+    try {
+      const res = await fetch("/api/diehl-invites/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients,
+          requireTwoFactor: !!diehlInvite2FA,
+          loginBaseUrl: diehlPartnerBase,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const detailedError = json?.results?.find((r: any) => !r?.success)?.error;
+        setToast({ type: "error", message: detailedError || json?.message || "Hiba történt a küldés közben." });
+      } else {
+        setToast({ type: "success", message: json.message || "Diehl Aviation meghívók sikeresen elküldve." });
+        setDiehlInviteRecipients("");
+        setDiehlInvite2FA(false);
+        const listRes = await fetch("/api/diehl-invites/list", { cache: "no-store" });
+        if (listRes.ok) {
+          const j2 = await listRes.json();
+          if (j2?.success) {
+            setDiehlInvites(j2.users);
+            setDiehlInvitesMeta(j2.counts || {});
+          }
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba a küldés közben." });
+    } finally {
+      setDiehlInviteSending(false);
+    }
+  }
+  // DETKA handlers
+  async function handleSendDetkaInvite() {
+    const recipients = detkaInviteRecipients
+      .split(/[,;\n]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (recipients.length === 0) {
+      setToast({ type: "error", message: "Legalább egy címzett email címét add meg." });
+      return;
+    }
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    for (const e of recipients) {
+      if (!emailRegex.test(e)) {
+        setToast({ type: "error", message: `Érvénytelen email cím: ${e}` });
+        return;
+      }
+    }
+
+    let detkaPartnerBase = PARTNER_PORTAL_BASE_URL;
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.origin);
+        if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+          url.port = "3001";
+          detkaPartnerBase = url.origin;
+        }
+      } catch {
+        // Marad a PARTNER_PORTAL_BASE_URL (production) alapertelmezes.
+      }
+    }
+
+    setDetkaInviteSending(true);
+    try {
+      const res = await fetch("/api/detka-invites/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients,
+          requireTwoFactor: !!detkaInvite2FA,
+          loginBaseUrl: detkaPartnerBase,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const detailedError = json?.results?.find((r: any) => !r?.success)?.error;
+        setToast({ type: "error", message: detailedError || json?.message || "Hiba történt a küldés közben." });
+      } else {
+        setToast({ type: "success", message: json.message || "DETKA meghívók sikeresen elküldve." });
+        setDetkaInviteRecipients("");
+        setDetkaInvite2FA(false);
+        const listRes = await fetch("/api/detka-invites/list", { cache: "no-store" });
+        if (listRes.ok) {
+          const j2 = await listRes.json();
+          if (j2?.success) {
+            setDetkaInvites(j2.users);
+            setDetkaInvitesMeta(j2.counts || {});
+          }
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba a küldés közben." });
+    } finally {
+      setDetkaInviteSending(false);
+    }
+  }
+
+  async function handleDeleteKronesUser(id: string, email: string) {
+    if (!window.confirm(`Biztosan törlöd a(z) ${email} felhasználót és az általa használt Krones hozzáférést?\n\nA művelet nem visszavonható.`)) {
+      return;
+    }
+    setKronesInviteDeleting(id);
+    try {
+      const res = await fetch("/api/krones-invites/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setToast({ type: "error", message: json?.message || "Hiba történt a törlés közben." });
+      } else {
+        setToast({ type: "success", message: json.message || "Krones felhasználó törölve." });
+        const listRes = await fetch("/api/krones-invites/list", { cache: "no-store" });
+        const listJson = await listRes.json().catch(() => null);
+        if (listRes.ok && listJson?.success) {
+          setKronesInvites(listJson.users || []);
+          setKronesInvitesMeta(listJson.counts || kronesInvitesMeta);
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba törlés közben." });
+    } finally {
+      setKronesInviteDeleting(null);
+    }
+  }
+  async function handleDeleteKeterUser(id: string, email: string) {
+    if (!window.confirm(`Biztosan törlöd a(z) ${email} felhasználót és az általa használt Keter hozzáférést?\n\nA művelet nem visszavonható.`)) {
+      return;
+    }
+    setKeterInviteDeleting(id);
+    try {
+      const res = await fetch("/api/keter-invites/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setToast({ type: "error", message: json?.message || "Hiba történt a törlés közben." });
+      } else {
+        setToast({ type: "success", message: json.message || "Keter felhasználó törölve." });
+        const listRes = await fetch("/api/keter-invites/list", { cache: "no-store" });
+        const listJson = await listRes.json().catch(() => null);
+        if (listRes.ok && listJson?.success) {
+          setKeterInvites(listJson.users || []);
+          setKeterInvitesMeta(listJson.counts || keterInvitesMeta);
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba törlés közben." });
+    } finally {
+      setKeterInviteDeleting(null);
+    }
+  }
+  async function handleDeleteDiehlUser(id: string, email: string) {
+    if (!window.confirm(`Biztosan törlöd a(z) ${email} felhasználót és az általa használt Diehl Aviation hozzáférést?\n\nA művelet nem visszavonható.`)) {
+      return;
+    }
+    setDiehlInviteDeleting(id);
+    try {
+      const res = await fetch("/api/diehl-invites/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setToast({ type: "error", message: json?.message || "Hiba történt a törlés közben." });
+      } else {
+        setToast({ type: "success", message: json.message || "Diehl Aviation felhasználó törölve." });
+        const listRes = await fetch("/api/diehl-invites/list", { cache: "no-store" });
+        const listJson = await listRes.json().catch(() => null);
+        if (listRes.ok && listJson?.success) {
+          setDiehlInvites(listJson.users || []);
+          setDiehlInvitesMeta(listJson.counts || diehlInvitesMeta);
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba törlés közben." });
+    } finally {
+      setDiehlInviteDeleting(null);
+    }
+  }
+  async function handleDeleteDetkaUser(id: string, email: string) {
+    if (!window.confirm(`Biztosan törlöd a(z) ${email} felhasználót és az általa használt DETKA hozzáférést?\n\nA művelet nem visszavonható.`)) {
+      return;
+    }
+    setDetkaInviteDeleting(id);
+    try {
+      const res = await fetch("/api/detka-invites/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setToast({ type: "error", message: json?.message || "Hiba történt a törlés közben." });
+      } else {
+        setToast({ type: "success", message: json.message || "DETKA felhasználó törölve." });
+        const listRes = await fetch("/api/detka-invites/list", { cache: "no-store" });
+        const listJson = await listRes.json().catch(() => null);
+        if (listRes.ok && listJson?.success) {
+          setDetkaInvites(listJson.users || []);
+          setDetkaInvitesMeta(listJson.counts || detkaInvitesMeta);
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba törlés közben." });
+    } finally {
+      setDetkaInviteDeleting(null);
+    }
+  }
+
+  async function handleResendKronesInvite(id: string, email: string, requireTwoFactor: boolean) {
+    let kronesPartnerBase = PARTNER_PORTAL_BASE_URL;
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.origin);
+        if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+          url.port = "3001";
+          kronesPartnerBase = url.origin;
+        }
+      } catch {
+        // Marad a PARTNER_PORTAL_BASE_URL (production) alapertelmezes.
+      }
+    }
+
+    setKronesInviteResending(id);
+    try {
+      const res = await fetch("/api/krones-invites/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients: [email],
+          requireTwoFactor,
+          loginBaseUrl: kronesPartnerBase,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const detailedError = json?.results?.find((r: any) => !r?.success)?.error;
+        setToast({ type: "error", message: detailedError || json?.message || "A Krones meghívó újraküldése nem sikerült." });
+      } else {
+        setToast({ type: "success", message: `${email} részére a Krones meghívó újra kiküldve.` });
+        const listRes = await fetch("/api/krones-invites/list", { cache: "no-store" });
+        if (listRes.ok) {
+          const j2 = await listRes.json();
+          if (j2?.success) {
+            setKronesInvites(j2.users);
+            setKronesInvitesMeta(j2.counts || {});
+          }
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba a Krones meghívó újraküldése közben." });
+    } finally {
+      setKronesInviteResending(null);
+    }
+  }
+  async function handleResendKeterInvite(id: string, email: string, requireTwoFactor: boolean) {
+    let keterPartnerBase = PARTNER_PORTAL_BASE_URL;
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.origin);
+        if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+          url.port = "3001";
+          keterPartnerBase = url.origin;
+        }
+      } catch {
+        // Marad a PARTNER_PORTAL_BASE_URL (production) alapertelmezes.
+      }
+    }
+
+    setKeterInviteResending(id);
+    try {
+      const res = await fetch("/api/keter-invites/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients: [email],
+          requireTwoFactor,
+          loginBaseUrl: keterPartnerBase,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const detailedError = json?.results?.find((r: any) => !r?.success)?.error;
+        setToast({ type: "error", message: detailedError || json?.message || "A Keter meghívó újraküldése nem sikerült." });
+      } else {
+        setToast({ type: "success", message: `${email} részére a Keter meghívó újra kiküldve.` });
+        const listRes = await fetch("/api/keter-invites/list", { cache: "no-store" });
+        if (listRes.ok) {
+          const j2 = await listRes.json();
+          if (j2?.success) {
+            setKeterInvites(j2.users);
+            setKeterInvitesMeta(j2.counts || {});
+          }
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba a Keter meghívó újraküldése közben." });
+    } finally {
+      setKeterInviteResending(null);
+    }
+  }
+  async function handleResendDiehlInvite(id: string, email: string, requireTwoFactor: boolean) {
+    let diehlPartnerBase = PARTNER_PORTAL_BASE_URL;
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.origin);
+        if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+          url.port = "3001";
+          diehlPartnerBase = url.origin;
+        }
+      } catch {
+        // Marad a PARTNER_PORTAL_BASE_URL (production) alapertelmezes.
+      }
+    }
+
+    setDiehlInviteResending(id);
+    try {
+      const res = await fetch("/api/diehl-invites/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients: [email],
+          requireTwoFactor,
+          loginBaseUrl: diehlPartnerBase,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const detailedError = json?.results?.find((r: any) => !r?.success)?.error;
+        setToast({ type: "error", message: detailedError || json?.message || "A Diehl Aviation meghívó újraküldése nem sikerült." });
+      } else {
+        setToast({ type: "success", message: `${email} részére a Diehl Aviation meghívó újra kiküldve.` });
+        const listRes = await fetch("/api/diehl-invites/list", { cache: "no-store" });
+        if (listRes.ok) {
+          const j2 = await listRes.json();
+          if (j2?.success) {
+            setDiehlInvites(j2.users);
+            setDiehlInvitesMeta(j2.counts || {});
+          }
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba a Diehl Aviation meghívó újraküldése közben." });
+    } finally {
+      setDiehlInviteResending(null);
+    }
+  }
+  async function handleResendDetkaInvite(id: string, email: string, requireTwoFactor: boolean) {
+    let detkaPartnerBase = PARTNER_PORTAL_BASE_URL;
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.origin);
+        if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+          url.port = "3001";
+          detkaPartnerBase = url.origin;
+        }
+      } catch {
+        // Marad a PARTNER_PORTAL_BASE_URL (production) alapertelmezes.
+      }
+    }
+
+    setDetkaInviteResending(id);
+    try {
+      const res = await fetch("/api/detka-invites/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipients: [email],
+          requireTwoFactor,
+          loginBaseUrl: detkaPartnerBase,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        const detailedError = json?.results?.find((r: any) => !r?.success)?.error;
+        setToast({ type: "error", message: detailedError || json?.message || "A DETKA meghívó újraküldése nem sikerült." });
+      } else {
+        setToast({ type: "success", message: `${email} részére a DETKA meghívó újra kiküldve.` });
+        const listRes = await fetch("/api/detka-invites/list", { cache: "no-store" });
+        if (listRes.ok) {
+          const j2 = await listRes.json();
+          if (j2?.success) {
+            setDetkaInvites(j2.users);
+            setDetkaInvitesMeta(j2.counts || {});
+          }
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba a DETKA meghívó újraküldése közben." });
+    } finally {
+      setDetkaInviteResending(null);
+    }
+  }
+
   // NI handlers
   async function handleSendNiInvite() {
     const recipients = niInviteRecipients
@@ -1817,6 +2582,62 @@ export default function AdminDashboard() {
       setToast({ type: "error", message: "Hálózati hiba az NI meghívó újraküldése közben." });
     } finally {
       setNiInviteResending(null);
+    }
+  }
+
+  // Új jelszó e-mail egy meglévő partner-felhasználónak (jó, működő jelszóbeállító linkkel).
+  async function handlePartnerPasswordReset(partnerKey: string, id: string, email: string) {
+    const ok = window.confirm(
+      `Új jelszó e-mailt küldesz neki: ${email}\n\nA fiókja aktív marad, a jelenlegi jelszava addig érvényes, amíg az e-mailben kapott linken újat nem választ. Folytatod?`
+    );
+    if (!ok) return;
+    let loginBaseUrl: string | undefined;
+    try {
+      const url = new URL(window.location.origin);
+      if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+        url.port = "3001";
+        loginBaseUrl = url.origin;
+      }
+    } catch {}
+    setPwResetting(id);
+    try {
+      const res = await fetch("/api/partner-password-reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ partner: partnerKey, email, loginBaseUrl }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setToast({ type: "error", message: json?.message || "Az új jelszó e-mail küldése nem sikerült." });
+        return;
+      }
+      setToast({ type: "success", message: json.message || `${email} részére kiment az új jelszó e-mail.` });
+      const setters: Record<string, [(v: any) => void, (v: any) => void]> = {
+        catl: [setCatlInvites, setCatlInvitesMeta],
+        ecoproinnovation: [setEcoproInnovationInvites, setEcoproInnovationInvitesMeta],
+        ecoprobm: [setEcoproBmInvites, setEcoproBmInvitesMeta],
+        schaefflermotion: [setSchaefflerMotionInvites, setSchaefflerMotionInvitesMeta],
+        schaefflerdebrecen: [setSchaefflerDebrecenInvites, setSchaefflerDebrecenInvitesMeta],
+        ibusz: [setIbuszInvites, setIbuszInvitesMeta],
+        tama: [setTamaInvites, setTamaInvitesMeta],
+        krones: [setKronesInvites, setKronesInvitesMeta],
+        keter: [setKeterInvites, setKeterInvitesMeta],
+        diehl: [setDiehlInvites, setDiehlInvitesMeta],
+        detka: [setDetkaInvites, setDetkaInvitesMeta],
+        ni: [setNiInvites, setNiInvitesMeta],
+      };
+      const listRes = await fetch(`/api/${partnerKey}-invites/list`, { cache: "no-store" });
+      if (listRes.ok && setters[partnerKey]) {
+        const j2 = await listRes.json();
+        if (j2?.success) {
+          setters[partnerKey][0](j2.users);
+          setters[partnerKey][1](j2.counts || {});
+        }
+      }
+    } catch {
+      setToast({ type: "error", message: "Hálózati hiba az új jelszó e-mail küldése közben." });
+    } finally {
+      setPwResetting(null);
     }
   }
 
@@ -2346,6 +3167,58 @@ export default function AdminDashboard() {
       isLive: true,
       onAccess: () => setActive("ni-invites"),
     },
+    {
+      key: "krones",
+      name: "Krones",
+      shortLabel: "KR",
+      color: "#0060AD",
+      colorSecondary: "#052A68",
+      tag: "Gépgyártás",
+      description: "Krones céges transzferek és delegációs igények partnerfelülete.",
+      portalPath: "/krones",
+      accessLabel: "Krones Meghívások",
+      isLive: true,
+      onAccess: () => setActive("krones-invites"),
+    },
+    {
+      key: "keter",
+      name: "Keter",
+      shortLabel: "KE",
+      color: "#D71920",
+      colorSecondary: "#1B1E34",
+      tag: "Kert és otthon",
+      description: "Keter céges transzferek és delegációs igények partnerfelülete.",
+      portalPath: "/keter",
+      accessLabel: "Keter Meghívások",
+      isLive: true,
+      onAccess: () => setActive("keter-invites"),
+    },
+    {
+      key: "diehl",
+      name: "Diehl Aviation",
+      shortLabel: "DI",
+      color: "#007DBA",
+      colorSecondary: "#15191E",
+      tag: "Repülőgépipar",
+      description: "Diehl Aviation Hungary céges transzferek és delegációs igények partnerfelülete.",
+      portalPath: "/diehl",
+      accessLabel: "Diehl Meghívások",
+      isLive: true,
+      onAccess: () => setActive("diehl-invites"),
+    },
+    {
+      key: "detka",
+      name: "DETKA",
+      shortLabel: "DE",
+      color: "#C8201A",
+      colorSecondary: "#091E3E",
+      tag: "Tűzvédelem",
+      description: "DETKA céges transzferek és képzési utak partnerfelülete.",
+      portalPath: "/detka",
+      accessLabel: "DETKA Meghívások",
+      isLive: true,
+      onAccess: () => setActive("detka-invites"),
+    },
   ];
 
   return (
@@ -2381,7 +3254,7 @@ export default function AdminDashboard() {
             </span>
           </div>
           {sidebarItems.map((item) => {
-            const isActive = active === item.id;
+            const isActive = active === item.id || (item.id === "clients" && CLIENT_PARTNER_KEYS.some((key) => `${key}-invites` === active));
             return (
               <button
                 key={item.id}
@@ -2467,7 +3340,7 @@ export default function AdminDashboard() {
 
               <div>
                 <h1 className="font-serif text-2xl font-bold tracking-tight text-admin-gray-900">
-                  {sidebarItems.find((s) => s.id === active)?.label}
+                  {sidebarItems.find((s) => s.id === active)?.label ?? (CLIENT_PARTNER_KEYS.some((key) => `${key}-invites` === active) ? "Ügyfelek" : "")}
                 </h1>
               </div>
             </div>
@@ -2535,114 +3408,182 @@ export default function AdminDashboard() {
               </div>
             </div>
           ) : active === "clients" ? (
-            <div className="max-w-7xl mx-auto w-full">
-              <div className="mb-10">
-                <h2 className="font-serif text-3xl font-bold tracking-tight text-admin-gray-900 mb-2">Kiemelt Ügyfelek</h2>
-                <p className="text-admin-gray-500 font-medium">Kezelje a partnercégek és delegációk foglalási rendszereit.</p>
-              </div>
-
-              {/* Client Cards Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-                {featuredClients.map((client) => (
-                  <div key={client.key} className="bg-white rounded-3xl p-1 border border-admin-gray-100 shadow-[0_20px_60px_rgba(0,0,0,0.05)] hover:shadow-[0_30px_80px_rgba(0,0,0,0.1)] transition-all duration-500 group relative overflow-hidden flex flex-col min-h-[340px]">
-                    <div className="absolute inset-1 rounded-[22px] bg-gradient-to-b from-white to-admin-gray-50/50 -z-10" />
-                    <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-[2px] opacity-60 group-hover:opacity-100 transition-opacity duration-500" style={{ background: `linear-gradient(to right, transparent, ${client.color}, transparent)` }} />
-                    <div className="absolute -top-24 -right-24 w-56 h-56 rounded-full blur-[40px] group-hover:scale-150 transition-transform duration-700 pointer-events-none" style={{ background: `linear-gradient(135deg, ${client.color}1A, ${client.colorSecondary}1A)` }} />
-
-                    <div className="p-7 flex flex-col h-full relative z-10">
-                      <div className="flex items-start justify-between mb-8">
-                        <div className="w-16 h-16 rounded-[1.25rem] flex items-center justify-center shadow-lg relative" style={{ background: `linear-gradient(135deg, ${client.color}, ${client.colorSecondary})`, boxShadow: `0 10px 30px ${client.color}30` }}>
-                          <div className="absolute inset-0 rounded-[1.25rem] bg-black/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                          <span className="text-white font-black text-base tracking-tighter relative z-10">{client.shortLabel}</span>
-                        </div>
-                        <div className="flex flex-col items-end gap-2">
-                          <span className={`px-3 py-1 rounded-full text-[10px] font-black tracking-widest uppercase flex items-center gap-1.5 border ${client.isLive ? "bg-green-50 text-green-600 border-green-100" : "bg-amber-50 text-amber-700 border-amber-100"}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${client.isLive ? "bg-green-500 animate-pulse" : "bg-amber-500"}`} />
-                            {client.isLive ? "Aktív" : "Előkészítés"}
-                          </span>
-                          <span className="text-[10px] font-bold text-admin-gray-400 tracking-wider uppercase">
-                            {client.tag}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex-1">
-                        <h3 className="text-xl font-bold text-admin-gray-900 mb-2">{client.name}</h3>
-                        <p className="text-sm text-admin-gray-500 leading-relaxed mb-5">
-                          {client.description}
-                        </p>
-                      </div>
-
-                      <div className="mt-6 pt-6 border-t border-admin-gray-100/80">
-                        <div className="flex items-center justify-between mb-6">
-                          <span className="text-xs font-bold tracking-widest uppercase text-admin-gray-400">Portál elérés</span>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-bold transition-colors" style={{ color: client.color }}>{client.portalPath}</span>
-                            <div className="w-6 h-6 rounded-full flex items-center justify-center transition-colors" style={{ backgroundColor: `${client.color}0D` }}>
-                              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5} style={{ color: client.color }}>
-                                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-                              </svg>
-                            </div>
+            (() => {
+              const q = clientSearch.trim().toLowerCase();
+              const visibleClients = q
+                ? featuredClients.filter((c) => `${c.name} ${c.tag} ${c.portalPath} ${c.description}`.toLowerCase().includes(q))
+                : featuredClients;
+              const liveCount = featuredClients.filter((c) => c.isLive).length;
+              const countValues = Object.values(clientCounts).filter(Boolean) as Array<{ total: number; activated: number; pending: number }>;
+              const countsReady = countValues.length === featuredClients.length;
+              const totalUsers = countValues.reduce((sum, c) => sum + c.total, 0);
+              const totalPending = countValues.reduce((sum, c) => sum + c.pending, 0);
+              const summary = [
+                { label: "Partnercég", value: String(featuredClients.length) },
+                { label: "Aktív portál", value: String(liveCount) },
+                { label: "Felhasználó", value: countsReady ? String(totalUsers) : "–" },
+                { label: "Függő meghívó", value: countsReady ? String(totalPending) : "–" },
+              ];
+              return (
+                <div className="max-w-[1680px] mx-auto w-full">
+                  {/* Fejléc: cím, összesítők, kereső */}
+                  <div className="mb-8 flex flex-col gap-6 xl:flex-row xl:items-end xl:justify-between">
+                    <div>
+                      <h2 className="font-serif text-3xl font-bold tracking-tight text-admin-gray-900 mb-2">Kiemelt Ügyfelek</h2>
+                      <p className="text-admin-gray-500 font-medium">Kezelje a partnercégek és delegációk foglalási rendszereit.</p>
+                    </div>
+                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-px overflow-hidden rounded-2xl border border-admin-gray-200 bg-admin-gray-200 shadow-sm">
+                        {summary.map((item) => (
+                          <div key={item.label} className="bg-white px-4 py-2.5 text-center sm:min-w-[104px]">
+                            <div className="text-xl font-bold text-admin-gray-900 tabular-nums leading-tight">{item.value}</div>
+                            <div className="text-[10px] font-bold tracking-wider uppercase text-admin-gray-400 whitespace-nowrap">{item.label}</div>
                           </div>
-                        </div>
-
-                        <motion.button
-                          onClick={() => client.onAccess?.()}
-                          whileHover={client.isLive ? "hover" : undefined}
-                          whileTap={client.isLive ? { scale: 0.97 } : undefined}
-                          disabled={!client.isLive}
-                          className={`relative w-full h-[68px] mb-6 rounded-2xl bg-white border overflow-hidden group/vip flex items-center justify-between px-5 transition-all duration-500 ${client.isLive ? "border-admin-gray-200 cursor-pointer" : "border-admin-gray-100 cursor-default opacity-90"}`}
-                        >
-                          {client.isLive && (
-                            <>
-                              <div className="absolute inset-0 opacity-0 group-hover/vip:opacity-100 transition-opacity duration-700 pointer-events-none">
-                                <div className="absolute right-0 top-0 w-32 h-32 rounded-full blur-2xl transform translate-x-1/2 -translate-y-1/2" style={{ background: `linear-gradient(to bottom left, ${client.color}1A, transparent)` }} />
-                                <div className="absolute left-0 bottom-0 w-24 h-24 rounded-full blur-xl transform -translate-x-1/2 translate-y-1/2" style={{ background: `linear-gradient(to top right, ${client.colorSecondary}1A, transparent)` }} />
-                              </div>
-                              <motion.div
-                                className="absolute top-0 bottom-0 w-[200%] skew-x-[-20deg]"
-                                style={{ background: `linear-gradient(to right, transparent, ${client.color}08, transparent)` }}
-                                variants={{ hover: { left: ["-100%", "100%"] } }}
-                                initial={{ left: "-100%" }}
-                                transition={{ duration: 1.5, ease: "easeInOut", repeat: Infinity, repeatDelay: 0.5 }}
-                              />
-                            </>
-                          )}
-
-                          <div className="relative flex items-center gap-4 z-10">
-                            <div className="w-12 h-12 rounded-[14px] bg-admin-gray-50 flex items-center justify-center">
-                              <MailOpen className="w-5 h-5 text-admin-gray-700" />
-                            </div>
-
-                            <div className="flex flex-col text-left">
-                              <span className="text-[10px] font-bold tracking-[0.2em] text-admin-gray-400 uppercase leading-none mb-1.5">
-                                {client.isLive ? "Hozzáférések kezelése" : "Hamarosan"}
-                              </span>
-                              <span className="text-admin-gray-900 font-extrabold tracking-wide text-[16px] leading-none">
-                                {client.isLive ? client.accessLabel : `${client.shortLabel} Felület`}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="relative z-10 flex items-center justify-center w-10 h-10 rounded-full bg-admin-gray-50 border border-admin-gray-100 shadow-sm">
-                            <ArrowRight className="w-4.5 h-4.5 text-admin-gray-600" />
-                          </div>
-                        </motion.button>
-
-                        <div className="flex gap-3 mt-4">
-                          <button disabled={!client.isLive} className={`flex-1 py-3 rounded-xl text-xs font-bold tracking-wider uppercase transition-colors border shadow-sm ${client.isLive ? "bg-white hover:bg-admin-gray-50 text-admin-gray-900 border-admin-gray-200" : "bg-admin-gray-50 text-admin-gray-400 border-admin-gray-100 cursor-default"}`}>
-                            Beállítások
-                          </button>
-                          <button disabled={!client.isLive} className={`flex-1 py-3 rounded-xl text-xs font-bold tracking-wider uppercase transition-colors ${client.isLive ? "bg-admin-gray-900 hover:bg-admin-black text-white shadow-[0_4px_14px_rgba(0,0,0,0.1)]" : "bg-admin-gray-100 text-admin-gray-400 cursor-default"}`}>
-                            Foglalások
-                          </button>
-                        </div>
+                        ))}
                       </div>
+                      <label className="relative block sm:w-80">
+                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-admin-gray-400 pointer-events-none" />
+                        <input
+                          type="search"
+                          value={clientSearch}
+                          onChange={(e) => setClientSearch(e.target.value)}
+                          placeholder="Keresés cég vagy iparág szerint"
+                          aria-label="Keresés az ügyfelek között"
+                          className="w-full h-[58px] rounded-2xl border border-admin-gray-200 bg-white pl-11 pr-4 text-sm font-medium text-admin-gray-900 placeholder:text-admin-gray-400 shadow-sm outline-none transition-all focus:border-admin-gray-900 focus:ring-4 focus:ring-admin-gray-900/5"
+                        />
+                      </label>
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
+
+                  {visibleClients.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-admin-gray-300 bg-white px-6 py-16 text-center">
+                      <p className="text-admin-gray-900 font-semibold mb-1">Nincs találat erre: „{clientSearch.trim()}”</p>
+                      <p className="text-sm text-admin-gray-500 mb-5">Próbálja a cég nevével vagy az iparággal.</p>
+                      <button onClick={() => setClientSearch("")} className="px-5 py-2.5 rounded-xl bg-admin-gray-900 hover:bg-admin-black text-white text-sm font-semibold transition-colors">
+                        Keresés törlése
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">
+                      {visibleClients.map((client, index) => {
+                        const counts = clientCounts[client.key];
+                        const portalUrl = `${PARTNER_PORTAL_BASE_URL}${client.portalPath}`;
+                        const stats = [
+                          { label: "Felhasználó", value: counts ? counts.total : null },
+                          { label: "Aktivált", value: counts ? counts.activated : null },
+                          { label: "Függő", value: counts ? counts.pending : null },
+                        ];
+                        return (
+                          <motion.div
+                            key={client.key}
+                            initial={{ opacity: 0, y: 14 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: 0.35, delay: Math.min(index * 0.035, 0.4), ease: "easeOut" }}
+                            className="group relative flex flex-col rounded-[22px] bg-white border border-admin-gray-200 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_22px_50px_rgba(0,0,0,0.10)] hover:-translate-y-1 transition-[box-shadow,translate] duration-300 overflow-hidden"
+                          >
+                            {/* Márkaszínű fejléc */}
+                            <div className="relative h-[84px] overflow-hidden" style={{ background: `linear-gradient(120deg, ${client.color} 0%, ${client.colorSecondary} 100%)` }}>
+                              <div className="absolute inset-0 opacity-[0.14] bg-[linear-gradient(#FFFFFF_1px,transparent_1px),linear-gradient(90deg,#FFFFFF_1px,transparent_1px)] bg-[size:22px_22px] [mask-image:linear-gradient(100deg,transparent_20%,black)]" aria-hidden />
+                              <div className="absolute -top-10 -left-6 w-40 h-40 rounded-full bg-white/15 blur-2xl" aria-hidden />
+                              <span className="absolute -right-1 -bottom-4 text-[68px] font-black leading-none tracking-tighter text-white/[0.13] select-none" aria-hidden>{client.shortLabel}</span>
+                              <span className="absolute top-3.5 right-3.5 px-2.5 py-1 rounded-full bg-white/95 text-[10px] font-black tracking-widest uppercase flex items-center gap-1.5 shadow-sm">
+                                <span className={`w-1.5 h-1.5 rounded-full ${client.isLive ? "bg-green-500" : "bg-amber-500"}`} />
+                                <span className={client.isLive ? "text-green-700" : "text-amber-700"}>{client.isLive ? "Aktív" : "Előkészítés"}</span>
+                              </span>
+                            </div>
+
+                            <div className="px-6 pb-6 flex flex-col flex-1">
+                              <div className="-mt-8 mb-4 flex items-end justify-between gap-3">
+                                <div className="relative w-16 h-16 rounded-2xl bg-white ring-4 ring-white shadow-[0_8px_24px_rgba(0,0,0,0.12)] flex items-center justify-center shrink-0">
+                                  <span className="font-black text-[15px] tracking-tight" style={{ color: client.color }}>{client.shortLabel}</span>
+                                </div>
+                                <span className="pb-1 text-[10px] font-bold tracking-widest uppercase text-admin-gray-400 text-right">{client.tag}</span>
+                              </div>
+
+                              <h3 className="text-lg font-bold text-admin-gray-900 leading-snug">{client.name}</h3>
+                              <p className="mt-1.5 text-sm text-admin-gray-500 leading-relaxed min-h-[44px]">{client.description}</p>
+
+                              {/* Felhasználószámok */}
+                              <div className="mt-5 grid grid-cols-3 divide-x divide-admin-gray-200 rounded-xl bg-admin-gray-50 border border-admin-gray-100">
+                                {stats.map((stat) => (
+                                  <div key={stat.label} className="py-2.5 text-center">
+                                    <div className="text-base font-bold text-admin-gray-900 tabular-nums leading-tight">
+                                      {stat.value === null ? <span className="inline-block w-5 h-4 rounded bg-admin-gray-200 animate-pulse align-middle" /> : stat.value}
+                                    </div>
+                                    <div className="text-[10px] font-bold tracking-wider uppercase text-admin-gray-400">{stat.label}</div>
+                                  </div>
+                                ))}
+                              </div>
+
+                              {/* Portál link */}
+                              <div className="mt-3 flex items-center gap-2">
+                                <a
+                                  href={portalUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`${client.name} portál megnyitása új lapon`}
+                                  className="flex-1 min-w-0 h-11 px-3.5 rounded-xl border border-admin-gray-200 bg-white flex items-center gap-2 text-sm font-semibold transition-colors hover:bg-admin-gray-50"
+                                  style={{ color: client.color }}
+                                >
+                                  <ExternalLink className="w-4 h-4 shrink-0" />
+                                  <span className="truncate">{client.portalPath}</span>
+                                  <span className="ml-auto text-[10px] font-bold tracking-wider uppercase text-admin-gray-400 shrink-0">Portál</span>
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(portalUrl);
+                                      setCopiedClient(client.key);
+                                      setTimeout(() => setCopiedClient((current) => (current === client.key ? null : current)), 1800);
+                                    } catch {
+                                      setToast({ type: "error", message: "A link másolása nem sikerült." });
+                                    }
+                                  }}
+                                  title="Portál link másolása"
+                                  aria-label={`${client.name} portál linkjének másolása`}
+                                  className="w-11 h-11 shrink-0 rounded-xl border border-admin-gray-200 bg-white flex items-center justify-center text-admin-gray-600 hover:text-admin-gray-900 hover:bg-admin-gray-50 transition-colors"
+                                >
+                                  {copiedClient === client.key ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                                </button>
+                              </div>
+
+                              {/* Műveletek */}
+                              <div className="mt-auto pt-5 flex flex-col gap-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => client.onAccess?.()}
+                                  disabled={!client.isLive}
+                                  className={`w-full h-12 px-4 rounded-xl flex items-center justify-between gap-3 text-sm font-bold transition-all duration-300 ${client.isLive ? "bg-admin-gray-900 hover:bg-admin-black text-white shadow-[0_6px_18px_rgba(0,0,0,0.14)]" : "bg-admin-gray-100 text-admin-gray-400 cursor-default"}`}
+                                >
+                                  <span className="flex items-center gap-2.5 min-w-0">
+                                    <MailOpen className="w-4 h-4 shrink-0" />
+                                    <span className="truncate">{client.isLive ? "Meghívások kezelése" : "Hamarosan"}</span>
+                                  </span>
+                                  <ArrowRight className="w-4 h-4 shrink-0 transition-transform duration-300 group-hover:translate-x-1" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    pendingTermsRef.current = client.key;
+                                    setActive("terms");
+                                  }}
+                                  disabled={!client.isLive}
+                                  className={`w-full h-11 px-4 rounded-xl border flex items-center justify-center gap-2 text-sm font-semibold transition-colors ${client.isLive ? "bg-white hover:bg-admin-gray-50 text-admin-gray-900 border-admin-gray-200" : "bg-admin-gray-50 text-admin-gray-400 border-admin-gray-100 cursor-default"}`}
+                                >
+                                  <SlidersHorizontal className="w-4 h-4" />
+                                  Árak és feltételek
+                                </button>
+                              </div>
+                            </div>
+                          </motion.div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()
           ) : active.endsWith("-invites") && !["driver-invites", "staff-invites"].includes(active) ? (
             (() => {
               const partnerKey = active.replace("-invites", "");
@@ -2709,6 +3650,42 @@ export default function AdminDashboard() {
                   loading: tamaInvitesLoading, users: tamaInvites, meta: tamaInvitesMeta, display: displayTamaInvites,
                   handleSend: handleSendTamaInvite, handleDelete: handleDeleteTamaUser, handleResend: handleResendTamaInvite,
                   color: "#5CA700", secondaryColor: "#438000", placeholder: "partner@tama.hu; dolgozo@pannon.hu",
+                },
+                krones: {
+                  title: "Krones Meghívások", shortLabel: "KRONES", description: "Kezelje a Krones portálhoz hozzáféréssel rendelkező felhasználókat.",
+                  recipients: kronesInviteRecipients, setRecipients: setKronesInviteRecipients,
+                  twoFA: kronesInvite2FA, setTwoFA: setKronesInvite2FA,
+                  sending: kronesInviteSending, deleting: kronesInviteDeleting, resending: kronesInviteResending,
+                  loading: kronesInvitesLoading, users: kronesInvites, meta: kronesInvitesMeta, display: displayKronesInvites,
+                  handleSend: handleSendKronesInvite, handleDelete: handleDeleteKronesUser, handleResend: handleResendKronesInvite,
+                  color: "#0060AD", secondaryColor: "#052A68", placeholder: "partner@krones.com; dolgozo@pannon.hu",
+                },
+                keter: {
+                  title: "Keter Meghívások", shortLabel: "KETER", description: "Kezelje a Keter portálhoz hozzáféréssel rendelkező felhasználókat.",
+                  recipients: keterInviteRecipients, setRecipients: setKeterInviteRecipients,
+                  twoFA: keterInvite2FA, setTwoFA: setKeterInvite2FA,
+                  sending: keterInviteSending, deleting: keterInviteDeleting, resending: keterInviteResending,
+                  loading: keterInvitesLoading, users: keterInvites, meta: keterInvitesMeta, display: displayKeterInvites,
+                  handleSend: handleSendKeterInvite, handleDelete: handleDeleteKeterUser, handleResend: handleResendKeterInvite,
+                  color: "#D71920", secondaryColor: "#1B1E34", placeholder: "partner@keter.com; dolgozo@pannon.hu",
+                },
+                diehl: {
+                  title: "Diehl Aviation Meghívások", shortLabel: "DIEHL", description: "Kezelje a Diehl Aviation portálhoz hozzáféréssel rendelkező felhasználókat.",
+                  recipients: diehlInviteRecipients, setRecipients: setDiehlInviteRecipients,
+                  twoFA: diehlInvite2FA, setTwoFA: setDiehlInvite2FA,
+                  sending: diehlInviteSending, deleting: diehlInviteDeleting, resending: diehlInviteResending,
+                  loading: diehlInvitesLoading, users: diehlInvites, meta: diehlInvitesMeta, display: displayDiehlInvites,
+                  handleSend: handleSendDiehlInvite, handleDelete: handleDeleteDiehlUser, handleResend: handleResendDiehlInvite,
+                  color: "#007DBA", secondaryColor: "#15191E", placeholder: "partner@diehl.com; dolgozo@pannon.hu",
+                },
+                detka: {
+                  title: "DETKA Meghívások", shortLabel: "DETKA", description: "Kezelje a DETKA portálhoz hozzáféréssel rendelkező felhasználókat.",
+                  recipients: detkaInviteRecipients, setRecipients: setDetkaInviteRecipients,
+                  twoFA: detkaInvite2FA, setTwoFA: setDetkaInvite2FA,
+                  sending: detkaInviteSending, deleting: detkaInviteDeleting, resending: detkaInviteResending,
+                  loading: detkaInvitesLoading, users: detkaInvites, meta: detkaInvitesMeta, display: displayDetkaInvites,
+                  handleSend: handleSendDetkaInvite, handleDelete: handleDeleteDetkaUser, handleResend: handleResendDetkaInvite,
+                  color: "#C8201A", secondaryColor: "#091E3E", placeholder: "partner@detka.hu; dolgozo@pannon.hu",
                 },
                 ni: {
                   title: "NI Meghívások", shortLabel: "NI", description: "Kezelje az NI portálhoz hozzáféréssel rendelkező felhasználókat.",
@@ -3102,10 +4079,25 @@ export default function AdminDashboard() {
                                       <span className="w-1.5 h-1.5 rounded-full bg-green-500" />
                                       Aktivált
                                     </span>
+                                  ) : u.linkStatus === "expired" ? (
+                                    <span className="px-2.5 py-1 bg-rose-50 border border-rose-200 text-rose-700 rounded-full text-[10px] font-black tracking-widest uppercase flex items-center gap-1.5">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                      Lejárt
+                                    </span>
                                   ) : (
                                     <span className="px-2.5 py-1 bg-amber-50 border border-amber-200 text-amber-700 rounded-full text-[10px] font-black tracking-widest uppercase flex items-center gap-1.5">
                                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
                                       Függőben
+                                    </span>
+                                  )}
+                                  {u.mailStatus === "failed" && (
+                                    <span title={u.mailError || ""} className="px-2.5 py-1 bg-rose-600 text-white rounded-full text-[10px] font-black tracking-widest uppercase">
+                                      Nem ment ki
+                                    </span>
+                                  )}
+                                  {u.mailStatus === "sent" && (
+                                    <span className="px-2.5 py-1 bg-sky-50 border border-sky-200 text-sky-700 rounded-full text-[10px] font-black tracking-widest uppercase">
+                                      Elküldve
                                     </span>
                                   )}
                                   {u.requireTwoFactor && (
@@ -3189,6 +4181,15 @@ export default function AdminDashboard() {
                               </span>
                             </div>
                           )}
+                          {u.mailStatus && u.mailStatus !== "unknown" && (
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-admin-gray-500 text-xs font-medium">Utolsó meghívó e-mail</span>
+                              <span className={`font-bold text-xs text-right ${u.mailStatus === "failed" ? "text-rose-600" : "text-admin-gray-800"}`}>
+                                {u.mailStatus === "failed" ? "Sikertelen" : "Elküldve"}
+                                {u.mailSentAt ? ` · ${new Date(u.mailSentAt).toLocaleString("hu-HU", { dateStyle: "short", timeStyle: "short" })}` : ""}
+                              </span>
+                            </div>
+                          )}
                           {u.inviteExpiresAt && !activated && (
                             <div className="flex items-center justify-between">
                               <span className="text-admin-gray-500 text-xs font-medium">Link érvényessége</span>
@@ -3208,12 +4209,16 @@ export default function AdminDashboard() {
                               Beállítások
                             </button>
                             <button
-                              onClick={() => handleResendInviteUser(u.id as string, u.email, !!u.requireTwoFactor, u.role, u.displayName)}
-                              disabled={inviteResending === u.id || inviteDeleting === u.id}
+                              onClick={() =>
+                                activated
+                                  ? handlePartnerPasswordReset(partnerKey, u.id as string, u.email)
+                                  : handleResendInviteUser(u.id as string, u.email, !!u.requireTwoFactor, u.role, u.displayName)
+                              }
+                              disabled={inviteResending === u.id || pwResetting === u.id || inviteDeleting === u.id}
                               className="flex-1 h-11 bg-white border rounded-xl text-xs font-black tracking-wider uppercase transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                               style={{ borderColor: `${inviteColor}33`, color: inviteColor }}
                             >
-                              {inviteResending === u.id ? "Küldés..." : activated ? "Új jelszó" : "Meghívás újra"}
+                              {inviteResending === u.id || pwResetting === u.id ? "Küldés..." : activated ? "Új jelszó e-mail" : "Meghívás újra"}
                             </button>
                           </div>
                           {u.id && (
@@ -3248,9 +4253,13 @@ export default function AdminDashboard() {
                 schaefflerdebrecen: { key: "schaefflerdebrecen", name: "Schaeffler Debrecen", shortLabel: "SD", color: "#009A44", colorSecondary: "#007A35", textColor: "#007A35", description: "Debrecen-Budapest nettó és bruttó vállalati transzferárak.", currency: "HUF", tag: "Autóipar" },
                 ibusz: { key: "ibusz", name: "IBUSZ Hungary Kft.", shortLabel: "IB", color: "#D71920", colorSecondary: "#A8121A", textColor: "#A8121A", description: "Vállalati transzferárak.", currency: "HUF", tag: "Utazás" },
                 tama: { key: "tama", name: "TAMA Hungary Kft.", shortLabel: "TM", color: "#5CA700", colorSecondary: "#438000", textColor: "#3A6F00", description: "Debrecen-B.újfalu, Debrecen-Budapest, Budapest-B.újfalu útvonalak.", currency: "HUF", tag: "Logisztika" },
+                krones: { key: "krones", name: "Krones", shortLabel: "KR", color: "#0060AD", colorSecondary: "#052A68", textColor: "#052A68", description: "Krones céges transzferek és delegációs utak, repülőtéri és városi fuvarokkal.", currency: "HUF", tag: "Gépgyártás" },
+                keter: { key: "keter", name: "Keter", shortLabel: "KE", color: "#D71920", colorSecondary: "#1B1E34", textColor: "#1B1E34", description: "Keter céges transzferek és delegációs utak, repülőtéri és városi fuvarokkal.", currency: "HUF", tag: "Gépgyártás" },
+                diehl: { key: "diehl", name: "Diehl Aviation", shortLabel: "DI", color: "#007DBA", colorSecondary: "#15191E", textColor: "#15191E", description: "Diehl Aviation céges transzferek és delegációs utak, repülőtéri és városi fuvarokkal.", currency: "HUF", tag: "Gépgyártás" },
+                detka: { key: "detka", name: "DETKA", shortLabel: "DE", color: "#C8201A", colorSecondary: "#091E3E", textColor: "#091E3E", description: "DETKA céges transzferek és delegációs utak, repülőtéri és városi fuvarokkal.", currency: "HUF", tag: "Gépgyártás" },
                 ni: { key: "ni", name: "NI", shortLabel: "NI", color: "#22C55E", colorSecondary: "#16A34A", textColor: "#166534", description: "Standard transzfer / fo, valamint VIP Mercedes V es S osztaly arak Debrecen, Nyiregyhaza es Miskolc indulassal.", currency: "HUF", tag: "Technologia" },
               };
-              const PARTNER_ORDER = ["catl","ecoproinnovation","ecoprobm","schaefflermotion","schaefflerdebrecen","ibusz","tama","ni"];
+              const PARTNER_ORDER = ["catl","ecoproinnovation","ecoprobm","schaefflermotion","schaefflerdebrecen","ibusz","tama","krones", "keter", "diehl", "detka","ni"];
               const activeCfg = activeTermsSubpage !== "list" ? PARTNER_CONFIGS[activeTermsSubpage] : null;
               const draft = activePartnerDraft;
               const primaryColor = activeCfg?.color || "#0047BA";

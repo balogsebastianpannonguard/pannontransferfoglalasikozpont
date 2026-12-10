@@ -15,6 +15,8 @@ export default function LoginClient() {
   const [isLoading, setIsLoading] = useState(false);
   const [shake, setShake] = useState(false);
   const [lockRemaining, setLockRemaining] = useState<number | null>(null);
+  // A 2FA mező csak akkor jelenik meg, ha a szerver kéri (olyan fióknál, amelyiken be van kapcsolva).
+  const [needsTotp, setNeedsTotp] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
   const totpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -136,6 +138,7 @@ export default function LoginClient() {
         });
         setShake(true);
         if (data.code === "INVALID_2FA" || data.code === "MISSING_2FA") {
+          setNeedsTotp(true);
           setTotpCode("");
           setTimeout(() => totpInputRefs.current[0]?.focus(), 50);
         }
@@ -271,7 +274,8 @@ export default function LoginClient() {
                 </div>
               </div>
 
-              {/* 2FA TOTP CODE */}
+              {/* 2FA TOTP CODE – csak ha a szerver kéri */}
+              {needsTotp && (
               <div className={`space-y-2.5 ${error?.code === "MISSING_2FA" || error?.code === "INVALID_2FA" ? "animate-shake" : ""}`}>
                 <div className="flex items-center justify-between ml-1">
                   <label className="text-[10px] font-black tracking-[0.2em] uppercase text-admin-gray-400 flex items-center gap-1.5">
@@ -315,6 +319,7 @@ export default function LoginClient() {
                   ) : null}
                 </div>
               </div>
+              )}
 
               {/* LOCKOUT BANNER */}
               {lockRemaining !== null && lockRemaining > 0 && (

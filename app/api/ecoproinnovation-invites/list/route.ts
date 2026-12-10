@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
+import { decorateInviteUsers } from "@/lib/invite-mail-status";
 import { listEcoproInnovationPortalUsers, type EcoproInnovationPortalUser } from "@/lib/ecoproinnovation-portal-users";
 import { ObjectId } from "mongodb";
 
@@ -26,13 +27,16 @@ export async function GET() {
       lastLoginAt: u.lastLoginAt,
       twoFactorEnabled: !!u.twoFactorEnabled,
     }));
+    const decorated = await decorateInviteUsers(serializable, ["Meghívó · Invitation · 초대 – Ecopro Innovation", "Új jelszó beállítása"]);
     return NextResponse.json({
       success: true,
-      users: serializable,
+      users: decorated,
       counts: {
         total: serializable.length,
         activated: serializable.filter((u) => u.isActivated).length,
-        pending: serializable.filter((u) => !u.isActivated).length,
+        pending: decorated.filter((u) => u.linkStatus === "pending").length,
+        expired: decorated.filter((u) => u.linkStatus === "expired").length,
+        mailFailed: decorated.filter((u) => u.mailStatus === "failed").length,
         require2fa: serializable.filter((u) => u.requireTwoFactor).length,
       },
     });

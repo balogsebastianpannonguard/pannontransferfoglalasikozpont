@@ -668,6 +668,32 @@ export const DEFAULT_TAMA_PRICING: Omit<PartnerPricing, "_id" | "createdAt" | "u
   },
 };
 
+// Krones – kék. Induló díjtábla: a TAMA díjaival azonos, az adminban (Feltételek) módosítható.
+export const DEFAULT_KRONES_PRICING: Omit<PartnerPricing, "_id" | "createdAt" | "updatedAt"> = {
+  ...DEFAULT_TAMA_PRICING,
+  partnerKey: "krones",
+  partnerName: "Krones",
+  vehicles: DEFAULT_TAMA_PRICING.vehicles.map((v) => ({ ...v })),
+};
+export const DEFAULT_KETER_PRICING: Omit<PartnerPricing, "_id" | "createdAt" | "updatedAt"> = {
+  ...DEFAULT_TAMA_PRICING,
+  partnerKey: "keter",
+  partnerName: "Keter",
+  vehicles: DEFAULT_TAMA_PRICING.vehicles.map((v) => ({ ...v })),
+};
+export const DEFAULT_DIEHL_PRICING: Omit<PartnerPricing, "_id" | "createdAt" | "updatedAt"> = {
+  ...DEFAULT_TAMA_PRICING,
+  partnerKey: "diehl",
+  partnerName: "Diehl Aviation",
+  vehicles: DEFAULT_TAMA_PRICING.vehicles.map((v) => ({ ...v })),
+};
+export const DEFAULT_DETKA_PRICING: Omit<PartnerPricing, "_id" | "createdAt" | "updatedAt"> = {
+  ...DEFAULT_TAMA_PRICING,
+  partnerKey: "detka",
+  partnerName: "DETKA",
+  vehicles: DEFAULT_TAMA_PRICING.vehicles.map((v) => ({ ...v })),
+};
+
 // NI - sárga - standard transzfer és VIP Mercedes tarifák
 export const DEFAULT_NI_PRICING: Omit<PartnerPricing, "_id" | "createdAt" | "updatedAt"> = {
   partnerKey: "ni",
@@ -845,6 +871,10 @@ const DEFAULT_PRICING_MAP: Record<string, Omit<PartnerPricing, "_id" | "createdA
   schaefflerdebrecen: DEFAULT_SCHAEFFLERDEBRECEN_PRICING,
   ibusz: DEFAULT_IBUSZ_PRICING,
   tama: DEFAULT_TAMA_PRICING,
+  krones: DEFAULT_KRONES_PRICING,
+  keter: DEFAULT_KETER_PRICING,
+  diehl: DEFAULT_DIEHL_PRICING,
+  detka: DEFAULT_DETKA_PRICING,
   ni: DEFAULT_NI_PRICING,
 };
 
