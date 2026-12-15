@@ -1,3 +1,4 @@
+import { contactBlockHtml } from "@/lib/email-contact-footer";
 /**
  * Schaeffler Motion invitation e-mail (bilingual HU + EN). The e-mail shell mirrors
  * pannontransferpartnercegek/lib/schaefflermotion-email-layout.ts; the logo images are
@@ -153,14 +154,7 @@ ${opts.bodyHtml}
 </td></tr>
 
 <tr><td bgcolor="${GRAPHITE}" style="padding:28px 40px;">
-<div style="font-family:${MONO}; font-size:10px; font-weight:700; letter-spacing:2.4px; text-transform:uppercase; color:${NEON}; margin-bottom:14px;">${contactTitle}</div>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="44" valign="top"><div style="width:44px; height:44px; line-height:44px; text-align:center; background:${GREEN}; border-radius:5px; color:#FFFFFF; font-size:15px; font-weight:800;">BS</div></td>
-<td valign="top" style="padding-left:14px; font-size:13px; line-height:1.65; color:#AEBBB4;">
-<div style="font-size:15px; font-weight:700; color:#FFFFFF;">${MX_CONTACT.name}</div>
-<div>${contactRole}</div>
-<div><a href="mailto:${MX_CONTACT.email}" style="color:${NEON}; text-decoration:none;">${MX_CONTACT.email}</a> &nbsp;·&nbsp; <a href="tel:${MX_CONTACT.phoneHref}" style="color:${NEON}; text-decoration:none;">${MX_CONTACT.phone}</a></div>
-</td></tr></table>
+${contactBlockHtml({ lang: opts.lang === "en" ? "en" : opts.lang === "hu" ? "hu" : "both", accent: NEON, badgeBg: GREEN, badgeFg: "#FFFFFF", ink: "#FFFFFF", muted: "#AEBBB4", label: NEON, line: "#26332D" })}
 </td></tr>
 <tr><td bgcolor="#0A0F0D" style="padding:20px 40px;">
 <p style="margin:0; font-size:11px; line-height:1.7; color:#6B7B73; text-align:center;">${mxMailFooterNote(opts.lang, opts.invite)}</p>

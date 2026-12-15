@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { sendEmail, testSmtpConnection } from "@/lib/email";
 import { createOrResetSchaefflerDebrecenInvite } from "@/lib/schaefflerdebrecen-portal-users";
+import { contactBlockHtml } from "@/lib/email-contact-footer";
 
 export const dynamic = "force-dynamic";
 
@@ -129,18 +130,7 @@ ${enBlock}
 </td></tr>
 
 <tr><td style="padding:0 40px 36px 40px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #E3E9E5;"><tr><td style="padding-top:22px;">
-<div style="font-size:10px; font-weight:700; letter-spacing:1.4px; text-transform:uppercase; color:#8AA095; margin-bottom:12px;">Kapcsolat · Your contact</div>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="46" valign="top" style="width:46px;"><div style="width:46px; height:46px; line-height:46px; text-align:center; background:${FOREST}; border-radius:23px; color:#FFFFFF; font-size:16px; font-weight:700;">BS</div></td>
-<td valign="top" style="padding-left:14px; font-size:13px; line-height:1.65; color:#4A5D53;">
-<div style="font-size:15px; font-weight:700; color:#0E1A14;">Balog Sebastian M&aacute;t&eacute;</div>
-<div>Fejlesztő · Developer, Pannon Transfer</div>
-<div><a href="mailto:balogh.sebastian@pannonguard.hu" style="color:${GREEN}; text-decoration:none;">balogh.sebastian@pannonguard.hu</a></div>
-<div><a href="tel:+36306654135" style="color:${GREEN}; text-decoration:none;">+36 30 665 4135</a></div>
-</td></tr></table>
-<p style="margin:14px 0 0 0; font-size:12px; line-height:1.6; color:#8AA095;">Kérdése van a hozzáféréssel kapcsolatban? Válaszoljon erre a levélre, vagy keressen közvetlenül. · Questions about your access? Just reply to this email or get in touch directly.</p>
-</td></tr></table>
+${contactBlockHtml({ lang: "both", accent: GREEN, badgeBg: FOREST, badgeFg: "#FFFFFF", ink: "#0E1A14", muted: "#4A5D53", label: "#8AA095", line: "#E3E9E5", topBorder: true })}
 </td></tr>
 
 <tr><td bgcolor="#F5F8F6" style="padding:22px 40px; border-top:1px solid #E3E9E5;">

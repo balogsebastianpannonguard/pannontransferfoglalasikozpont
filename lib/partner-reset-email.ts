@@ -131,7 +131,7 @@ ${logos}
 <div style="font-family:${t.headFont}; font-size:25px; line-height:1.3; font-weight:600; letter-spacing:-0.2px;">${headline}</div>
 </td></tr>
 <tr><td style="padding:34px 40px 12px 40px;">${body}</td></tr>
-<tr><td style="padding:20px 40px 30px 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${t.line};"><tr><td style="padding-top:18px; font-size:12px; line-height:1.7; color:${t.muted};">Kérdése van? Válaszoljon erre a levélre, vagy írjon: <a href="mailto:${MX_CONTACT.email}" style="color:${t.accent}; text-decoration:none;">${MX_CONTACT.email}</a> &middot; ${MX_CONTACT.phone}<br>Ezt az üzenetet a Pannon Transfer Komplex rendszere küldte. &copy; ${new Date().getFullYear()} Pannon Transfer.</td></tr></table></td></tr>
+<tr><td style="padding:20px 40px 30px 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${t.line};"><tr><td style="padding-top:18px; font-size:12px; line-height:1.7; color:${t.muted};">Ezt az üzenetet a Pannon Transfer Komplex rendszere küldte. &copy; ${new Date().getFullYear()} Pannon Transfer.</td></tr></table></td></tr>
 </table></td></tr></table></body></html>`;
   const text = t.langs
     .map((l) => {

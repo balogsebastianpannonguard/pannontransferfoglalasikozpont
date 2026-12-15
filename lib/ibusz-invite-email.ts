@@ -1,3 +1,4 @@
+import { contactBlockHtml } from "@/lib/email-contact-footer";
 /**
  * IBUSZ Hungary Kft. – meghívó e-mail sablon (kétnyelvű: magyar + angol).
  * A levélkeret a pannontransferpartnercegek/lib/ibusz-email-layout.ts másolata
@@ -62,20 +63,8 @@ ${enHtml}`;
 }
 
 export function ibuszContactBlock(lang: "hu" | "en" | "both") {
-  const title =
-    lang === "hu" ? "Kapcsolattartó" : lang === "en" ? "Your contact" : "Kapcsolattartó · Your contact";
-  const role = lang === "hu" ? "Fejlesztő, Pannon Transfer" : lang === "en" ? "Developer, Pannon Transfer" : "Fejlesztő / Developer, Pannon Transfer";
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #E1E8F0;"><tr><td style="padding-top:22px;">
-<div style="font-size:10px; font-weight:700; letter-spacing:1.4px; text-transform:uppercase; color:#8497AD; margin-bottom:12px;">${title}</div>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="46" valign="top" style="width:46px;"><div style="width:46px; height:46px; line-height:46px; text-align:center; background:${BLUE}; border-radius:23px; color:#FFFFFF; font-size:15px; font-weight:700; border:3px solid ${ORANGE_SOFT};">BS</div></td>
-<td valign="top" style="padding-left:14px; font-size:13px; line-height:1.65; color:#4B5F76;">
-<div style="font-size:15px; font-weight:700; color:${INK};">${IBUSZ_CONTACT.name}</div>
-<div>${role}</div>
-<div><a href="mailto:${IBUSZ_CONTACT.email}" style="color:${BLUE}; text-decoration:none;">${IBUSZ_CONTACT.email}</a></div>
-<div><a href="tel:${IBUSZ_CONTACT.phoneHref}" style="color:${BLUE}; text-decoration:none;">${IBUSZ_CONTACT.phone}</a></div>
-</td></tr></table>
-</td></tr></table>`;
+  // Egységes kapcsolat: elöl a diszpécser, utána a technikai segítség.
+  return contactBlockHtml({ lang, accent: BLUE, badgeBg: INK, badgeFg: "#FFFFFF", ink: INK, muted: "#4B5F76", label: "#8497AD", line: "#E1E8F0", topBorder: true });
 }
 
 export type IbuszFooterKind = "invite" | "welcome" | "booking-hu" | "booking-en";

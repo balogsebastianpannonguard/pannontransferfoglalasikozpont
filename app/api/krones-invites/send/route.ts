@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { sendEmail, testSmtpConnection } from "@/lib/email";
 import { createOrResetKronesInvite } from "@/lib/krones-portal-users";
+import { contactBlockHtml } from "@/lib/email-contact-footer";
 
 export const dynamic = "force-dynamic";
 
@@ -126,17 +127,7 @@ ${huBlock}${divider}${enBlock}
 </td></tr>
 
 <tr><td style="padding:0 40px 36px 40px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #DCE8F5;"><tr><td style="padding-top:22px;">
-<div style="font-family:${SANS}; font-size:10px; font-weight:700; letter-spacing:1.4px; text-transform:uppercase; color:#8490A0; margin-bottom:12px;">Az Ön kapcsolattartója · Your contact</div>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td width="46" valign="top" style="width:46px;"><div style="width:46px; height:46px; line-height:46px; text-align:center; background:#0E51A0; border-radius:23px; color:#FFFFFF; font-family:${SANS}; font-size:16px; font-weight:700;">BS</div></td>
-<td valign="top" style="padding-left:14px; font-family:${SANS}; font-size:13px; line-height:1.65; color:#4A586B;">
-<div style="font-size:15px; font-weight:700; color:#0B1B33;">Balog Sebastian M&aacute;t&eacute;</div>
-<div>Fejlesztő / Developer, Pannon Transfer</div>
-<div><a href="mailto:balogh.sebastian@pannonguard.hu" style="color:#0E51A0; text-decoration:none;">balogh.sebastian@pannonguard.hu</a></div>
-<div><a href="tel:+36306654135" style="color:#0E51A0; text-decoration:none;">+36 30 665 4135</a></div>
-</td></tr></table>
-</td></tr></table>
+${contactBlockHtml({ lang: "both", accent: "#0E51A0", badgeBg: "#0B1B33", badgeFg: "#FFFFFF", ink: "#0B1B33", muted: "#4A586B", label: "#8490A0", line: "#DCE8F5", topBorder: true })}
 </td></tr>
 
 <tr><td bgcolor="#EEF3F8" style="padding:22px 40px; border-top:1px solid #DCE8F5;">
