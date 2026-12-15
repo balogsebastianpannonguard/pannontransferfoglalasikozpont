@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { logEmail } from "./email-log";
+import { withContactFooter } from "./email-contact-footer";
 
 export interface EmailConfig {
   smtpHost: string;
@@ -42,7 +43,9 @@ export interface SendEmailOptions {
   kind?: string;
 }
 
-export async function sendEmail(options: SendEmailOptions) {
+export async function sendEmail(rawOptions: SendEmailOptions) {
+  // Minden kimenő levél aljára: diszpécser + technikai elérhetőség.
+  const options = withContactFooter(rawOptions);
   const config = getEmailConfig();
   const transporter = createTransporter();
 
